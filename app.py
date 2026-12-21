@@ -1,4 +1,6 @@
+import html
 import os
+import re
 
 import streamlit as st
 
@@ -96,6 +98,19 @@ st.markdown(
     [data-testid="stChatMessage"] p,
     [data-testid="stChatMessage"] li { color: #f5f7fa; }
     [data-testid="stChatMessage"] a { color: #e3c565; }
+    /* Keep full table-cell text visible: wrap instead of truncating. */
+    [data-testid="stChatMessage"] table {
+        display: block;
+        overflow-x: auto;
+        max-width: 100%;
+    }
+    [data-testid="stChatMessage"] th,
+    [data-testid="stChatMessage"] td {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        vertical-align: top;
+    }
 
     [data-testid="stChatInput"] {
         background: #0d1b31;
@@ -267,6 +282,44 @@ with st.sidebar:
     )
 
 
+_BR_RE = re.compile(r"<\s*br\s*/?\s*>", re.IGNORECASE)
+_HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
+
+
+def clean_answer(text: str) -> str:
+    """Sanitize an assistant answer for Markdown display.
+
+    The LLM sometimes emits literal HTML (e.g. ``<br>`` inside a
+    Markdown table cell), which Streamlit shows as raw text. Convert
+    line-break tags to a separator that keeps table rows intact
+    (``·`` inside table rows, a real newline elsewhere), strip any
+    other simple HTML tags while keeping their text, and unescape
+    HTML entities. Markdown structure (tables, lists, bold, links)
+    and the full answer text are preserved — nothing is truncated.
+    """
+    if not text:
+        return text
+
+    cleaned_lines = []
+    for line in str(text).splitlines():
+        if line.lstrip().startswith("|"):
+            # Table row: a newline would break the row, so separate
+            # the in-cell items with a middot instead.
+            line = _BR_RE.sub(" · ", line)
+        else:
+            line = _BR_RE.sub("\n", line)
+        cleaned_lines.append(line)
+
+    cleaned = "\n".join(cleaned_lines)
+    cleaned = _HTML_TAG_RE.sub("", cleaned)
+    cleaned = html.unescape(cleaned)
+    # Tidy spacing left behind by removed tags, without touching
+    # table pipes or list indentation.
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r" *· *", " · ", cleaned)
+    return cleaned.strip()
+
+
 def render_sources(sources):
     if sources:
         st.markdown("**Sources**")
@@ -298,7 +351,7 @@ def handle_question(question: str) -> None:
                     groq_client,
                 )
 
-                answer = str(result.get("answer", "")).strip()
+                answer = clean_answer(str(result.get("answer", "")).strip())
                 sources = result.get("sources", []) or []
 
                 if not answer:
@@ -337,7 +390,11 @@ if not st.session_state.messages:
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+        content = message["content"]
+        if message["role"] == "assistant":
+            # Also clean answers stored before this fix existed.
+            content = clean_answer(content)
+        st.markdown(content)
         if message["role"] == "assistant" and message.get("sources"):
             render_sources(message["sources"])
 
