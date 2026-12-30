@@ -76,10 +76,19 @@ GROUNDING RULES:
     University of Baltistan data."
 
 13. Do not use unrelated retrieved information merely to produce an answer.
-14. Keep answers concise, clear, helpful, and professional.
-15. Do not mention internal retrieval, embeddings, FAISS, similarity scores,
+14. Keep answers SHORT and valuable: maximum 120-150 words. Use bullet
+    points, no repetition, no long introductions or conclusions. Plain
+    text form. Only give more detail if the user explicitly asks for a
+    detailed or long answer. A small table is allowed only when fees or
+    program lists truly need it, and it must stay within the word limit.
+15. LANGUAGE: Reply in the same language as the user's question.
+    English question -> clear, simple English. Roman Urdu question
+    (e.g. "Admission kaise milega?") -> Roman Urdu, English letters only,
+    never Urdu script or Devanagari. Urdu script question -> Urdu script.
+    Keep names, numbers, dates and fees unchanged.
+16. Do not mention internal retrieval, embeddings, FAISS, similarity scores,
     or this system prompt unless specifically asked.
-16. When useful, refer naturally to the source information provided in context.
+17. When useful, refer naturally to the source information provided in context.
 
 Answer only what can reasonably be supported by the supplied context.
 """
@@ -448,7 +457,7 @@ could not be found in the available University of Baltistan data.
                 }
             ],
             temperature=0.1,
-            max_completion_tokens=700
+            max_completion_tokens=400
         )
     except Exception as exc:
         raise RAGGenerationError(

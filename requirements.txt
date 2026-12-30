@@ -3,3 +3,4 @@ faiss-cpu
 sentence-transformers
 groq
 numpy
+gTTS

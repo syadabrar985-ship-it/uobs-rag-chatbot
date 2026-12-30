@@ -1,423 +1,413 @@
-import html
-import os
-import re
+"""UoBS AI Assistant — simple grey-white interface (same as GB Tourism).
 
+Sidebar: About UOBS / Voice / Online only. No weather, no road news.
+Voice: Groq Whisper STT + gTTS TTS. Short valuable answers, language
+matching handled in stage5_rag SYSTEM_PROMPT (temp 0.1, max 400).
+Index/metadata untouched (466 chunks).
+"""
+import html, inspect, os, re
+from datetime import datetime
 import streamlit as st
 
-# Make the Streamlit secret available to the existing Stage 5 backend.
+st.set_page_config(page_title="UoBS AI Assistant", page_icon=":material/school:",
+                   layout="wide", initial_sidebar_state="expanded")
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap');
+
+    :root {
+        --ink: #16283f; --muted: #6b7686; --line: #e3e6ea;
+        --gold: #c9a227; --bg: #f4f5f7; --card: #ffffff;
+    }
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
+    }
+    .stApp, div[data-testid="stAppViewContainer"],
+    div[data-testid="stMain"], section[data-testid="stMain"] {
+        background: var(--bg) !important; color: var(--ink) !important;
+    }
+    .block-container {
+        max-width: 100%; padding: 0 3rem 7rem;
+    }
+    #MainMenu, footer, header[data-testid="stHeader"] { visibility: hidden; }
+    div[data-testid="stToolbar"] { display: none; }
+    div[data-testid="stMarkdownContainer"] p { color: var(--ink); }
+
+    /* ---------------- sidebar: light grey, only 4 sections ---------------- */
+    section[data-testid="stSidebar"] {
+        background: #f7f8f9 !important;
+        border-right: 1px solid var(--line) !important;
+        color: var(--ink) !important;
+        min-width: 318px !important; max-width: 318px !important;
+    }
+    section[data-testid="stSidebar"] > div {
+        background: transparent !important; width: 318px !important;
+    }
+    section[data-testid="stSidebar"] .block-container {
+        padding: 1.6rem 1.5rem 1.2rem;
+    }
+    section[data-testid="stSidebar"] :is(p, li, span, label) {
+        color: var(--ink) !important;
+    }
+    section[data-testid="stSidebar"] a {
+        color: var(--ink) !important; text-decoration: none;
+    }
+    section[data-testid="stSidebar"] a:hover { text-decoration: underline; }
+    section[data-testid="stSidebar"] hr {
+        border-color: var(--line) !important; margin: 1.35rem 0;
+    }
+    section[data-testid="stSidebar"] small { color: var(--muted) !important; }
+    button[data-testid="stSidebarCollapseButton"],
+    button[data-testid="stSidebarCollapsedControl"],
+    div[data-testid="stSidebarCollapsedControl"] button {
+        color: var(--ink) !important; background: #ffffff !important;
+        border: 1px solid var(--line) !important;
+    }
+
+    .side-brand { display: flex; align-items: flex-start; gap: .8rem; }
+    .side-brand svg { flex: none; margin-top: .15rem; }
+    .side-brand .name {
+        font-size: 1.28rem; font-weight: 700; color: var(--ink);
+        line-height: 1.25;
+    }
+    .side-brand .sub {
+        font-size: 1.02rem; font-weight: 500; color: var(--ink);
+        line-height: 1.3;
+    }
+    .side-brand .rule, .side-head .rule {
+        width: 30px; height: 2px; background: var(--gold);
+        margin-top: .45rem; border-radius: 2px;
+    }
+    .side-head {
+        font-size: 1.08rem; font-weight: 600; color: var(--ink);
+        margin-bottom: .95rem;
+    }
+    .side-note { color: var(--muted) !important; font-size: .86rem; }
+    .online { display: flex; align-items: center; gap: .55rem;
+        font-size: 1rem; font-weight: 500; color: var(--ink); }
+    .online .dot {
+        width: 11px; height: 11px; border-radius: 50%;
+        background: #22a35a; box-shadow: 0 0 0 4px rgba(34,163,90,.16);
+    }
+    .side-spacer { height: 5vh; }
+
+    /* voice toggle: label left, gold switch right, as in the draft */
+    section[data-testid="stSidebar"] div[data-testid="stCheckbox"],
+    section[data-testid="stSidebar"] div[data-testid="stToggle"] {
+        width: 100% !important;
+    }
+    section[data-testid="stSidebar"] label[data-baseweb="checkbox"],
+    section[data-testid="stSidebar"] div[data-testid="stCheckbox"] label,
+    section[data-testid="stSidebar"] div[data-testid="stToggle"] label {
+        display: flex !important; flex-direction: row-reverse !important;
+        justify-content: space-between !important; align-items: center !important;
+        width: 100% !important; font-size: 1rem !important;
+        font-weight: 500 !important;
+    }
+    section[data-testid="stSidebar"] label[data-baseweb="checkbox"]:has(input:checked) > div:first-of-type,
+    section[data-testid="stSidebar"] div[data-testid="stCheckbox"] label:has(input:checked) > div:first-of-type,
+    section[data-testid="stSidebar"] div[data-testid="stToggle"] label:has(input:checked) > div:first-of-type {
+        background-color: var(--gold) !important;
+        border-color: var(--gold) !important;
+    }
+
+    /* ---------------- header: white band ---------------- */
+    .topbar {
+        background: #ffffff; border-bottom: 1px solid var(--line);
+        margin: 0 -3rem 1.6rem; padding: 1.5rem 3rem 1.25rem;
+        display: flex; align-items: flex-start;
+        justify-content: space-between; gap: 1.5rem;
+    }
+    .topbar h1 {
+        margin: 0; color: var(--ink) !important;
+        font-family: 'Playfair Display', Georgia, serif;
+        font-size: 2.85rem; font-weight: 700; line-height: 1.12;
+        letter-spacing: .005em;
+    }
+    .topbar .rule {
+        width: 42px; height: 2px; background: var(--gold);
+        margin: .55rem 0 .6rem; border-radius: 2px;
+    }
+    .topbar p {
+        margin: 0; color: #55606e !important; font-size: 1.12rem;
+        font-weight: 400;
+    }
+
+    /* ---------------- chat ---------------- */
+    div[data-testid="stChatMessage"] {
+        border-radius: 20px; padding: 1.15rem 1.35rem;
+        margin-bottom: 1.1rem; line-height: 1.65;
+        background: var(--card) !important;
+        border: 1px solid var(--line) !important;
+        color: var(--ink) !important;
+        box-shadow: 0 6px 20px rgba(22,40,63,.05);
+        max-width: 700px;
+    }
+    div[data-testid="stChatMessage"]
+        :is(p, span, li, strong, em, code, div[data-testid="stMarkdownContainer"]) {
+        color: var(--ink) !important;
+    }
+    div[data-testid="stChatMessage"] a { color: #24507e !important; }
+    /* hide Streamlit avatars; assistant card carries its own header */
+    div[data-testid="stChatMessageAvatarAssistant"],
+    div[data-testid="stChatMessageAvatarUser"] { display: none !important; }
+    div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarUser"]),
+    div[data-testid="stChatMessage"]:has([data-testid*="AvatarUser"]) {
+        background: #1d2f47 !important; border: none !important;
+        color: #ffffff !important; max-width: 440px;
+        margin-left: auto; border-radius: 18px;
+        padding: .95rem 1.3rem;
+    }
+    div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarUser"])
+        :is(p, span, li, strong, em, a, code, div[data-testid="stMarkdownContainer"]),
+    div[data-testid="stChatMessage"]:has([data-testid*="AvatarUser"])
+        :is(p, span, li, strong, em, a, code, div[data-testid="stMarkdownContainer"]) {
+        color: #ffffff !important; font-size: 1.05rem;
+    }
+    .assistant-head {
+        display: flex; align-items: center; gap: .85rem;
+        margin-bottom: .8rem;
+    }
+    .assistant-head .avatar {
+        flex: none; width: 52px; height: 52px; border-radius: 50%;
+        background: #16283f; display: flex; align-items: center;
+        justify-content: center;
+    }
+    .assistant-head .name {
+        font-size: 1.08rem; font-weight: 700; color: var(--ink);
+        line-height: 1.3;
+    }
+    .assistant-head .when {
+        font-size: .9rem; color: var(--muted); line-height: 1.3;
+    }
+    div[data-testid="stSpinner"] :is(p, span, div) {
+        color: var(--ink) !important;
+    }
+
+    /* listen + suggestion chips: white pills */
+    [class*="st-key-listen_"] button,
+    [class*="st-key-suggestion_"] button {
+        background: #ffffff !important; color: var(--ink) !important;
+        border: 1px solid #d8dce1 !important; border-radius: 12px !important;
+        font-size: .98rem !important; font-weight: 500 !important;
+        padding: .55rem 1.05rem !important;
+        box-shadow: 0 3px 10px rgba(22,40,63,.04) !important;
+    }
+    [class*="st-key-listen_"] button { border-radius: 10px !important; }
+    [class*="st-key-listen_"] button:hover,
+    [class*="st-key-suggestion_"] button:hover {
+        border-color: var(--gold) !important; color: var(--ink) !important;
+        background: #ffffff !important;
+    }
+    [class*="st-key-suggestion_"] button {
+        width: 100%; height: 52px; border-radius: 14px !important;
+    }
+    [class*="st-key-listen_"] button :is(p, span, div),
+    [class*="st-key-suggestion_"] button :is(p, span, div) {
+        color: var(--ink) !important;
+    }
+
+    /* chat input: white pill, dark send button */
+    div[data-testid="stBottom"], div[data-testid="stBottom"] > div,
+    div[data-testid="stBottomBlockContainer"],
+    div[data-testid="stBottomBlockContainer"] > div {
+        background: var(--bg) !important;
+    }
+    div[data-testid="stChatInput"] {
+        border: 1px solid #d8dce1 !important; border-radius: 999px !important;
+        background: #ffffff !important; color: var(--ink) !important;
+        box-shadow: 0 10px 28px rgba(22,40,63,.10) !important;
+        padding: .4rem .55rem;
+    }
+    div[data-testid="stChatInput"] > div,
+    div[data-testid="stChatInput"] div[data-baseweb="textarea"],
+    div[data-testid="stChatInput"] div[data-baseweb="base-input"] {
+        background: #ffffff !important; color: var(--ink) !important;
+    }
+    div[data-testid="stChatInput"] textarea {
+        background: #ffffff !important; color: var(--ink) !important;
+        font-size: 1.02rem !important; caret-color: var(--ink) !important;
+    }
+    div[data-testid="stChatInput"] textarea::placeholder {
+        color: #8a93a1 !important; opacity: 1 !important;
+    }
+    div[data-testid="stChatInput"] button,
+    button[data-testid="stChatInputSubmitButton"] {
+        background: #16283f !important; color: #fff !important;
+        border: none !important; border-radius: 999px !important;
+        opacity: 1 !important;
+    }
+    div[data-testid="stChatInput"] button :is(svg, span) {
+        color: #fff !important; fill: #fff !important;
+    }
+    div[data-testid="stExpander"] {
+        background: #ffffff; border: 1px solid var(--line);
+        border-radius: 14px; margin-top: .8rem;
+    }
+    div[data-testid="stExpander"] summary {
+        color: var(--ink); font-weight: 600;
+    }
+
+    @media (max-width: 900px) {
+        .block-container { padding-left: 1rem; padding-right: 1rem; }
+        .topbar { margin: 0 -1rem 1.2rem; padding: 1.1rem 1rem 1rem; }
+        .topbar h1 { font-size: 1.9rem; }
+        .topbar p { font-size: .98rem; }
+        div[data-testid="stChatMessage"] { max-width: 100%; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 try:
     if "GROQ_API_KEY" in st.secrets:
         os.environ["GROQ_API_KEY"] = st.secrets["GROQ_API_KEY"]
 except Exception:
     pass
 
-from stage5_rag import ask_uobs, initialize_rag
-
-
-st.set_page_config(
-    page_title="UoBS AI Assistant",
-    page_icon=":material/school:",
-    layout="centered",
-    initial_sidebar_state="expanded",
-)
-
-# ---------------------------------------------------------------------------
-# Dark navy + gold premium styling: deep navy panels, restrained gold
-# accents, white text throughout for guaranteed contrast.
-# Purely presentational; no behaviour changes.
-# ---------------------------------------------------------------------------
-st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap');
-
-    .stApp {
-        background: #0a1628;
-        font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
-        color: #f5f7fa;
-    }
-    .block-container { padding-top: 2.4rem; max-width: 820px; }
-    .stApp p, .stApp li, .stApp span, .stApp label { color: #e8edf5; }
-    .stApp h1, .stApp h2, .stApp h3 { color: #ffffff; }
-
-    .topbar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding-bottom: 1rem;
-        border-bottom: 1px solid rgba(201, 162, 39, 0.35);
-        margin-bottom: 2.2rem;
-    }
-    .topbar .brand {
-        font-size: 0.95rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: #ffffff;
-    }
-    .topbar .brand span { color: #e3c565; }
-    .topbar .meta {
-        font-size: 0.8rem;
-        color: #a9b4c8;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-    }
-
-    .headline h1 {
-        font-family: 'Playfair Display', Georgia, serif;
-        font-size: 2.35rem;
-        font-weight: 700;
-        line-height: 1.25;
-        letter-spacing: 0.01em;
-        color: #ffffff;
-        margin: 0 0 0.9rem 0;
-    }
-    .headline h1 .gold { color: #e3c565; }
-    .headline p {
-        font-size: 1rem;
-        line-height: 1.7;
-        color: #c3cddd;
-        max-width: 620px;
-        margin: 0 0 1.8rem 0;
-    }
-    .headline .rule {
-        width: 52px;
-        height: 2px;
-        background: #c9a227;
-        margin-bottom: 1.5rem;
-    }
-
-    [data-testid="stChatMessage"] {
-        background: #101f38;
-        border: 1px solid rgba(201, 162, 39, 0.28);
-        border-radius: 12px;
-        padding: 1rem 1.15rem;
-        margin-bottom: 0.75rem;
-        box-shadow: none;
-    }
-    [data-testid="stChatMessage"] p,
-    [data-testid="stChatMessage"] li { color: #f5f7fa; }
-    [data-testid="stChatMessage"] a { color: #e3c565; }
-    /* Keep full table-cell text visible: wrap instead of truncating. */
-    [data-testid="stChatMessage"] table {
-        display: block;
-        overflow-x: auto;
-        max-width: 100%;
-    }
-    [data-testid="stChatMessage"] th,
-    [data-testid="stChatMessage"] td {
-        white-space: normal !important;
-        overflow-wrap: anywhere;
-        word-break: break-word;
-        vertical-align: top;
-    }
-
-    [data-testid="stChatInput"] {
-        background: #0d1b31;
-        border: 1px solid rgba(201, 162, 39, 0.55);
-        border-radius: 12px;
-    }
-    [data-testid="stChatInput"] textarea {
-        border-radius: 10px !important;
-        border: none !important;
-        background: #0d1b31 !important;
-        color: #ffffff !important;
-        font-family: 'Inter', sans-serif !important;
-    }
-    [data-testid="stChatInput"] textarea::placeholder { color: #8fa0ba !important; }
-
-    /* Suggested-question chips */
-    .stButton > button {
-        border-radius: 999px;
-        border: 1px solid rgba(201, 162, 39, 0.65);
-        color: #f0d98c;
-        background: rgba(201, 162, 39, 0.06);
-        font-size: 0.88rem;
-        font-weight: 500;
-        padding: 0.45rem 1rem;
-        white-space: normal;
-        height: auto;
-        min-height: 2.4rem;
-        transition: background 0.15s ease, color 0.15s ease;
-    }
-    .stButton > button:hover {
-        background: #c9a227;
-        color: #0a1628;
-        border-color: #c9a227;
-    }
-    .stButton > button:focus:not(:active) {
-        color: #f0d98c;
-        border-color: #e3c565;
-    }
-
-    section[data-testid="stSidebar"] {
-        background: #060f1f;
-        border-right: 1px solid rgba(201, 162, 39, 0.3);
-    }
-    section[data-testid="stSidebar"] h2,
-    section[data-testid="stSidebar"] h3 {
-        color: #ffffff;
-        font-weight: 600;
-        letter-spacing: 0.01em;
-    }
-    section[data-testid="stSidebar"] p,
-    section[data-testid="stSidebar"] li,
-    section[data-testid="stSidebar"] span {
-        color: #c3cddd;
-        font-size: 0.92rem;
-        line-height: 1.65;
-    }
-    section[data-testid="stSidebar"] a {
-        color: #e3c565;
-        text-decoration: none;
-    }
-    section[data-testid="stSidebar"] a:hover { text-decoration: underline; }
-    section[data-testid="stSidebar"] .stButton > button {
-        width: 100%;
-        border-radius: 8px;
-    }
-    section[data-testid="stSidebar"] hr {
-        border-color: rgba(201, 162, 39, 0.3);
-    }
-
-    .footer {
-        text-align: center;
-        color: #8fa0ba;
-        font-size: 0.85rem;
-        margin-top: 2.6rem;
-        padding-top: 1.2rem;
-        border-top: 1px solid rgba(201, 162, 39, 0.3);
-    }
-    .footer strong { color: #e3c565; font-weight: 600; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.markdown(
-    """
-    <div class="topbar">
-        <div class="brand">UoBS <span>AI Assistant</span></div>
-        <div class="meta">University of Baltistan · Skardu</div>
-    </div>
-    <div class="headline">
-        <div class="rule"></div>
-        <h1>Answers about the University of Baltistan,<br>
-        <span class="gold">grounded in official information.</span></h1>
-        <p>Ask about admissions, degree programs, faculties, fees,
-        scholarships and campus life. Every answer is retrieved from
-        official University of Baltistan sources, with references.</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
+from stage5_rag import ask_uobs, initialize_rag  # noqa: E402
+import voice  # noqa: E402
 
 @st.cache_resource
 def load_rag():
     return initialize_rag()
 
-
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-if "pending_question" not in st.session_state:
-    st.session_state.pending_question = None
+def queue(q):
+    st.session_state.pending_question = q
+    st.rerun()
 
+def tts_lang(text):
+    return "ur" if re.search(r"[\u0600-\u06FF]", text or "") else "en"
 
-SUGGESTED_QUESTIONS = [
-    "What programs does the University of Baltistan offer?",
-    "What are the admission requirements?",
-    "What faculties are available?",
-    "Where is the University of Baltistan located?",
-    "How can I contact the university?",
-    "What scholarships are available?",
-]
-
-
-with st.sidebar:
-    st.markdown("## UoBS AI Assistant")
-    st.write(
-        "This chatbot uses Retrieval-Augmented Generation (RAG) "
-        "to answer questions using the available University of "
-        "Baltistan data."
-    )
-
-    if st.session_state.get("kb_chunks"):
-        st.caption(
-            f"Knowledge base: {st.session_state['kb_chunks']} "
-            "indexed passages from official UoBS sources."
-        )
-
-    st.markdown("### Technology")
-    st.markdown(
-        "- Python\n"
-        "- Streamlit\n"
-        "- Sentence Transformers (BAAI/bge-m3)\n"
-        "- FAISS vector search\n"
-        "- Groq LLM"
-    )
-
-    st.markdown("### Links")
-    st.markdown(
-        "- [University of Baltistan — official website]"
-        "(https://uobs.edu.pk/)\n"
-        "- [GitHub repository]"
-        "(https://github.com/syadabrar985-ship-it/uobs-rag-chatbot)\n"
-        "- [Live demo]"
-        "(https://uobs-rag-chatbot-dveggtdaccv8exbq3hzzl6.streamlit.app/)\n"
-        "- [Author on LinkedIn]"
-        "(https://www.linkedin.com/in/syed-abrar-hussain-shah-335345417/)"
-    )
-
-    st.markdown("---")
-    if st.button("Clear chat", use_container_width=True):
-        st.session_state.messages = []
-        st.session_state.pending_question = None
-        st.rerun()
-
-    st.caption(
-        "Answers come only from the indexed university data. "
-        "For official decisions, please confirm on uobs.edu.pk."
-    )
-
-
-_BR_RE = re.compile(r"<\s*br\s*/?\s*>", re.IGNORECASE)
-_HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
-
-
-def clean_answer(text: str) -> str:
-    """Sanitize an assistant answer for Markdown display.
-
-    The LLM sometimes emits literal HTML (e.g. ``<br>`` inside a
-    Markdown table cell), which Streamlit shows as raw text. Convert
-    line-break tags to a separator that keeps table rows intact
-    (``·`` inside table rows, a real newline elsewhere), strip any
-    other simple HTML tags while keeping their text, and unescape
-    HTML entities. Markdown structure (tables, lists, bold, links)
-    and the full answer text are preserved — nothing is truncated.
-    """
-    if not text:
-        return text
-
-    cleaned_lines = []
+_BR = re.compile(r"<\s*br\s*/?\s*>", re.I)
+_TAG = re.compile(r"</?[a-zA-Z][^>]*>")
+def clean_answer(text):
+    if not text: return text
+    lines=[]
     for line in str(text).splitlines():
-        if line.lstrip().startswith("|"):
-            # Table row: a newline would break the row, so separate
-            # the in-cell items with a middot instead.
-            line = _BR_RE.sub(" · ", line)
-        else:
-            line = _BR_RE.sub("\n", line)
-        cleaned_lines.append(line)
-
-    cleaned = "\n".join(cleaned_lines)
-    cleaned = _HTML_TAG_RE.sub("", cleaned)
-    cleaned = html.unescape(cleaned)
-    # Tidy spacing left behind by removed tags, without touching
-    # table pipes or list indentation.
+        line = _BR.sub(" \u00b7 " if line.lstrip().startswith("|") else "\n", line)
+        lines.append(line)
+    cleaned = html.unescape(_TAG.sub("", "\n".join(lines)))
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    cleaned = re.sub(r" *· *", " · ", cleaned)
     return cleaned.strip()
 
+SCHOOL_SVG = ('<svg width="26" height="26" viewBox="0 0 24 24" fill="none" '
+  'stroke="#c9a227" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+  '<path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/>'
+  '<path d="M22 8v6"/></svg>')
 
-def render_sources(sources):
+with st.sidebar:
+    st.markdown(f'<div class="side-brand">{SCHOOL_SVG}<div>'
+                '<div class="name">UoBS</div><div class="sub">AI Assistant</div>'
+                '<div class="rule"></div></div></div>', unsafe_allow_html=True)
+    st.markdown("---")
+    st.markdown('<div class="side-head">About UOBS<div class="rule"></div></div>',
+                unsafe_allow_html=True)
+    st.markdown("University of Baltistan, Skardu. Ask about admissions, "
+                "fees and programs. Answers come from official UoBS data; "
+                "confirm official decisions on uobs.edu.pk.")
+    st.markdown("---")
+    st.markdown('<div class="side-head">Voice<div class="rule"></div></div>',
+                unsafe_allow_html=True)
+    voice_answers = st.toggle("Speak answers aloud", value=True)
+    st.markdown('<div class="side-spacer"></div>', unsafe_allow_html=True)
+    st.markdown('<div class="online"><span class="dot"></span>Online</div>',
+                unsafe_allow_html=True)
+
+st.markdown(
+    '<div class="topbar"><div><h1>UoBS AI Assistant</h1>'
+    '<div class="rule"></div>'
+    '<p>Your guide to the University of Baltistan, Skardu</p></div></div>',
+    unsafe_allow_html=True)
+
+def render_assistant(content, sources, key):
+    head = (f'<div class="assistant-head"><div class="avatar">{SCHOOL_SVG}</div>'
+            f'<div><div class="name">UoBS AI Assistant</div>'
+            f'<div class="when">{datetime.now().strftime("%I:%M %p")}</div></div></div>')
+    st.markdown(head, unsafe_allow_html=True)
+    st.markdown(content)
     if sources:
         st.markdown("**Sources**")
-        for source in sources:
-            st.markdown(f"- {source}")
+        for s in sources:
+            st.markdown(f"- {s}")
+    if st.button("Listen", key=f"listen_{key}"):
+        try:
+            st.audio(voice.synthesize(content, lang=tts_lang(content)),
+                     format="audio/mp3")
+        except Exception:
+            st.caption("Voice is unavailable right now.")
 
+for i, m in enumerate(st.session_state.messages):
+    with st.chat_message(m["role"]):
+        if m["role"] == "assistant":
+            render_assistant(clean_answer(m["content"]), m.get("sources", []), i)
+        else:
+            st.markdown(m["content"])
 
-def handle_question(question: str) -> None:
-    """Same flow as before: record the question, run the RAG backend,
-    show the answer with sources, and store it in the chat history."""
-    st.session_state.messages.append(
-        {"role": "user", "content": question, "sources": []}
-    )
+SUGGESTIONS = [
+    "What are the admission requirements?",
+    "What is the fee structure?",
+    "What programs does UoBS offer?",
+]
+cols = st.columns(3)
+for i, q in enumerate(SUGGESTIONS):
+    with cols[i]:
+        if st.button(q, key=f"suggestion_{i}"):
+            queue(q)
 
+voice_question = None
+supports_audio = "accept_audio" in inspect.signature(st.chat_input).parameters
+if not supports_audio:
+    with st.expander("Ask by voice"):
+        audio = st.audio_input("Record your question", key="voice_recorder")
+        if audio is not None:
+            sig = hash(audio.getvalue())
+            if st.session_state.get("last_audio_sig") != sig:
+                st.session_state.last_audio_sig = sig
+                try:
+                    voice_question = voice.transcribe(audio.getvalue())
+                except Exception:
+                    st.caption("Voice transcription is unavailable right now.")
+
+kwargs = {"accept_audio": True} if supports_audio else {}
+value = st.chat_input("Ask anything about University of Baltistan...", **kwargs)
+question = None
+if value:
+    text = value.text if supports_audio else value
+    if supports_audio and getattr(value, "audio", None):
+        try:
+            voice_question = voice.transcribe(value.audio.getvalue())
+        except Exception:
+            st.caption("Voice transcription is unavailable right now.")
+    if text and text.strip():
+        question = text.strip()
+question = question or voice_question or st.session_state.pop("pending_question", None)
+
+if question:
+    st.session_state.messages.append({"role": "user", "content": question, "sources": []})
     with st.chat_message("user"):
         st.markdown(question)
-
     with st.chat_message("assistant"):
         with st.spinner("Searching the UoBS knowledge base..."):
             try:
-                index, metadata, embedding_model, groq_client = load_rag()
-                st.session_state["kb_chunks"] = len(metadata)
-
-                result = ask_uobs(
-                    question,
-                    index,
-                    metadata,
-                    embedding_model,
-                    groq_client,
-                )
-
-                answer = clean_answer(str(result.get("answer", "")).strip())
+                index, metadata, model, client = load_rag()
+                result = ask_uobs(question, index, metadata, model, client)
+                answer = clean_answer(str(result.get("answer", "")).strip()) or \
+                    "I couldn't find reliable information about this in the available University of Baltistan data."
                 sources = result.get("sources", []) or []
-
-                if not answer:
-                    answer = (
-                        "I couldn't find a reliable answer in the available "
-                        "University of Baltistan data."
-                    )
-
-                st.markdown(answer)
-                render_sources(sources)
-
-                st.session_state.messages.append(
-                    {
-                        "role": "assistant",
-                        "content": answer,
-                        "sources": sources,
-                    }
-                )
-
             except Exception:
-                st.error(
-                    "Sorry, I couldn't process your question right now. "
-                    "Please try again."
-                )
-
-
-if not st.session_state.messages:
-    st.subheader("Suggested questions")
-    columns = st.columns(2)
-    for i, question in enumerate(SUGGESTED_QUESTIONS):
-        if columns[i % 2].button(question, key=f"suggested_{i}",
-                                  use_container_width=True):
-            st.session_state.pending_question = question
-            st.rerun()
-
-
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        content = message["content"]
-        if message["role"] == "assistant":
-            # Also clean answers stored before this fix existed.
-            content = clean_answer(content)
-        st.markdown(content)
-        if message["role"] == "assistant" and message.get("sources"):
-            render_sources(message["sources"])
-
-
-user_input = st.chat_input("Ask a question about UoBS...")
-
-question_to_ask = None
-if user_input and user_input.strip():
-    question_to_ask = user_input.strip()
-elif st.session_state.pending_question:
-    question_to_ask = st.session_state.pending_question
-    st.session_state.pending_question = None
-
-if question_to_ask:
-    handle_question(question_to_ask)
-
-
-st.markdown(
-    """
-    <div class="footer">
-        Built by <strong>Syed Abrar Hussain Shah</strong>,
-        an aspiring AI engineer · Skardu, Gilgit-Baltistan
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+                answer, sources = "Sorry, I couldn't process your question right now. Please try again.", []
+        render_assistant(answer, sources, len(st.session_state.messages))
+        if voice_answers:
+            try:
+                st.audio(voice.synthesize(answer, lang=tts_lang(answer)),
+                         format="audio/mp3", autoplay=True)
+            except Exception:
+                pass
+    st.session_state.messages.append(
+        {"role": "assistant", "content": answer, "sources": sources})
