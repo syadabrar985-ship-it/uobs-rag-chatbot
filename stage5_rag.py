@@ -456,7 +456,7 @@ could not be found in the available University of Baltistan data.
                     "content": user_prompt
                 }
             ],
-            temperature=0.1,
+            temperature=0.3,
             max_completion_tokens=400
         )
     except Exception as exc:
