@@ -5,7 +5,8 @@ Voice: Groq Whisper STT + gTTS TTS. Short valuable answers, language
 matching handled in stage5_rag SYSTEM_PROMPT (temp 0.1, max 400).
 Index/metadata untouched (466 chunks).
 """
-import html, inspect, os, re
+import base64, html, inspect, os, re
+from pathlib import Path
 from datetime import datetime
 import streamlit as st
 
@@ -67,6 +68,7 @@ st.markdown(
 
     .side-brand { display: flex; align-items: flex-start; gap: .8rem; }
     .side-brand svg { flex: none; margin-top: .15rem; }
+    .side-brand img { flex: none; width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold); }
     .side-brand .name {
         font-size: 1.28rem; font-weight: 700; color: var(--ink);
         line-height: 1.25;
@@ -174,6 +176,7 @@ st.markdown(
         background: #16283f; display: flex; align-items: center;
         justify-content: center;
     }
+    .assistant-head .avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
     .assistant-head .name {
         font-size: 1.08rem; font-weight: 700; color: var(--ink);
         line-height: 1.3;
@@ -296,10 +299,14 @@ def clean_answer(text):
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     return cleaned.strip()
 
-SCHOOL_SVG = ('<svg width="26" height="26" viewBox="0 0 24 24" fill="none" '
-  'stroke="#c9a227" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
-  '<path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/>'
-  '<path d="M22 8v6"/></svg>')
+def _logo_img(filename, alt):
+    try:
+        data = base64.b64encode((Path(__file__).with_name(filename)).read_bytes()).decode()
+        return f'<img src="data:image/png;base64,{data}" alt="{alt}">'
+    except Exception:
+        return ""
+
+SCHOOL_SVG = _logo_img("uobs-logo.png", "UOBS logo")
 
 with st.sidebar:
     st.markdown(f'<div class="side-brand">{SCHOOL_SVG}<div>'
